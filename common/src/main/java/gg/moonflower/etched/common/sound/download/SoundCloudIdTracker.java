@@ -48,7 +48,7 @@ public final class SoundCloudIdTracker {
 
         try {
             URL uRL = new URL("https://soundcloud.com");
-            httpURLConnection = NetworkPolicy.connect(uRL, proxy, "GET", SoundDownloadSource.getDownloadHeaders());
+            httpURLConnection = NetworkPolicy.connect(uRL, proxy, "GET", SoundDownloadSource.getDownloadHeaders(), false);
 
             if (httpURLConnection.getResponseCode() != 200) {
                 throw new IOException(httpURLConnection.getResponseCode() + " " + httpURLConnection.getResponseMessage());
@@ -69,7 +69,7 @@ public final class SoundCloudIdTracker {
 
     private static @Nullable String findIdFromScript(String url, Proxy proxy) {
         try {
-            HttpURLConnection httpURLConnection = NetworkPolicy.connect(new URL(url), proxy, "GET", SoundDownloadSource.getDownloadHeaders());
+            HttpURLConnection httpURLConnection = NetworkPolicy.connect(new URL(url), proxy, "GET", SoundDownloadSource.getDownloadHeaders(), false);
 
             if (httpURLConnection.getResponseCode() != 200) {
                 throw new IOException(httpURLConnection.getResponseCode() + " " + httpURLConnection.getResponseMessage());

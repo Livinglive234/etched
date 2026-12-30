@@ -45,7 +45,7 @@ public class BandcampSource implements SoundDownloadSource {
 
         try {
             URL uRL = new URI(url).toURL();
-            httpURLConnection = NetworkPolicy.connect(uRL, proxy, "GET", SoundDownloadSource.getDownloadHeaders());
+            httpURLConnection = NetworkPolicy.connect(uRL, proxy, "GET", SoundDownloadSource.getDownloadHeaders(), false);
 
             long size = httpURLConnection.getContentLengthLong();
             int response = httpURLConnection.getResponseCode();

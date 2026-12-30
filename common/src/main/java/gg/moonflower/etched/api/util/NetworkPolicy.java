@@ -35,7 +35,10 @@ public final class NetworkPolicy {
     }
 
     /**
-     * Opens a connection to the specified URL, following redirects manually so that every destination is checked.
+     * Opens a connection to the specified URL, following redirects manually so that every destination is checked. Addresses on private
+     * networks are allowed when the player turned that on in the client config. Code that runs for other players, such as on a server, must
+     * use {@link #connect(URL, Proxy, String, Map, boolean)} with <code>false</code> instead, since the client config is the config of
+     * whoever hosts the game, and not of the player who asked for the request.
      *
      * @param url     The URL to connect to
      * @param proxy   The proxy to use, or <code>null</code> to use the default proxy selection
@@ -45,9 +48,24 @@ public final class NetworkPolicy {
      * @throws IOException If the destination is not allowed, there are too many redirects or the connection fails
      */
     public static HttpURLConnection connect(URL url, @Nullable Proxy proxy, String method, Map<String, String> headers) throws IOException {
+        return connect(url, proxy, method, headers, isPrivateNetworkAllowed());
+    }
+
+    /**
+     * Opens a connection to the specified URL, following redirects manually so that every destination is checked.
+     *
+     * @param url          The URL to connect to
+     * @param proxy        The proxy to use, or <code>null</code> to use the default proxy selection
+     * @param method       The request method, either <code>GET</code> or <code>HEAD</code>
+     * @param headers      The request headers to send
+     * @param allowPrivate Whether addresses on private networks are allowed
+     * @return A connection that has already received the response of the final destination
+     * @throws IOException If the destination is not allowed, there are too many redirects or the connection fails
+     */
+    public static HttpURLConnection connect(URL url, @Nullable Proxy proxy, String method, Map<String, String> headers, boolean allowPrivate) throws IOException {
         URL current = url;
         for (int redirects = 0; ; redirects++) {
-            check(current);
+            check(current, allowPrivate);
 
             HttpURLConnection connection = (HttpURLConnection) (proxy != null ? current.openConnection(proxy) : current.openConnection());
             connection.setInstanceFollowRedirects(false);
@@ -86,6 +104,17 @@ public final class NetworkPolicy {
      * @throws IOException If the URL is not an HTTP(S) URL without credentials, or it points to a destination that is not allowed
      */
     public static void check(URL url) throws IOException {
+        check(url, isPrivateNetworkAllowed());
+    }
+
+    /**
+     * Checks that the specified URL can be connected to.
+     *
+     * @param url          The URL to check
+     * @param allowPrivate Whether addresses on private networks are allowed
+     * @throws IOException If the URL is not an HTTP(S) URL without credentials, or it points to a destination that is not allowed
+     */
+    public static void check(URL url, boolean allowPrivate) throws IOException {
         String protocol = url.getProtocol().toLowerCase(Locale.ROOT);
         String host = url.getHost();
         if (!protocol.equals("http") && !protocol.equals("https") || host == null || host.isBlank() || url.getUserInfo() != null || host.contains("%") || containsControlCharacter(url.toString())) {
@@ -109,7 +138,7 @@ public final class NetworkPolicy {
         if (hasPublic && hasPrivate) {
             throw new IOException("That address is not allowed");
         }
-        if (hasPrivate && !isPrivateNetworkAllowed()) {
+        if (hasPrivate && !allowPrivate) {
             throw new IOException("Addresses on private networks are not allowed");
         }
     }
