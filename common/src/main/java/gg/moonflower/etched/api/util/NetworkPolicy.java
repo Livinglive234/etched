@@ -14,8 +14,9 @@ import java.util.concurrent.*;
  * (or the server, when etching) send requests to services that are only reachable from that machine.
  * <p>
  * The destination of every request and every redirect is resolved and checked before connecting. The checked address cannot be pinned
- * through {@link HttpURLConnection}, so a DNS rebinding window remains between the check and the connection. A proxy that resolves hostnames
- * remotely must enforce an equivalent policy itself.
+ * through {@link HttpURLConnection}, so a DNS rebinding window remains between the check and the connection. For that reason the server
+ * does not connect to addresses that players give it, apart from the fixed music services. The player's own game checks them instead.
+ * A proxy that resolves hostnames remotely must enforce an equivalent policy itself.
  * <p>
  * The design follows the network policy of Re-Etched by oogabooga-dev, https://github.com/oogabooga-dev/re-etched
  */

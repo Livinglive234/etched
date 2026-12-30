@@ -2,15 +2,12 @@ package gg.moonflower.etched.common.menu;
 
 import net.minecraft.network.chat.Component;
 import gg.moonflower.etched.common.network.play.ServerboundEtchTrackDataPacket;
-import gg.moonflower.etched.api.util.NetworkPolicy;
 import gg.moonflower.etched.platform.EtchedPlatform;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.google.common.collect.ImmutableSet;
 import com.mojang.datafixers.util.Pair;
 import gg.moonflower.etched.api.record.PlayableRecord;
 import gg.moonflower.etched.api.record.TrackData;
-import gg.moonflower.etched.api.sound.download.SoundDownloadSource;
 import gg.moonflower.etched.api.sound.download.SoundSourceManager;
 import gg.moonflower.etched.common.component.DiscAppearanceComponent;
 import gg.moonflower.etched.common.component.MusicLabelComponent;
@@ -34,13 +31,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.Level;
 
-import java.io.IOException;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 /**
  * @author Ocelot, Jackson
@@ -50,17 +45,8 @@ public class EtchingMenu extends AbstractContainerMenu implements UrlMenu {
     public static final ResourceLocation EMPTY_SLOT_MUSIC_DISC = Etched.etchedPath("item/empty_etching_table_slot_music_disc");
     public static final ResourceLocation EMPTY_SLOT_MUSIC_LABEL = Etched.etchedPath("item/empty_etching_table_slot_music_label");
     private static final int MAX_TRACK_TEXT_LENGTH = 256;
-    private static final Pattern CONTENT_TYPE_PATTERN = Pattern.compile("\\s*;\\s*");
     private static final Cache<String, CompletableFuture<TrackData[]>> DATA_CACHE = CacheBuilder.newBuilder().expireAfterWrite(15, TimeUnit.MINUTES).build();
     private static final boolean IGNORE_CACHE = false;
-    private static final Set<String> VALID_FORMATS;
-
-    static {
-        ImmutableSet.Builder<String> builder = new ImmutableSet.Builder<>();
-        builder.add("audio/wav", "audio/x-wav", "audio/opus", "application/ogg", "audio/ogg", "audio/mpeg", "audio/mp3", "application/octet-stream", "application/binary");
-        VALID_FORMATS = builder.build();
-    }
-
     private final ContainerLevelAccess access;
     private final DataSlot labelIndex;
     private final Slot discSlot;
@@ -164,40 +150,10 @@ public class EtchingMenu extends AbstractContainerMenu implements UrlMenu {
 
     /**
      * Describes why a URL could not be used in a way that is safe to show to the player. The server made the request, so the message must
-     * not reveal anything about the server or the network it is on.
+     * not reveal anything about the server or the network it is on, such as whether an address could be reached or what it answered.
      */
     private static String describeFailure(Throwable error) {
-        Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
-        if (cause instanceof UnknownHostException) {
-            return "Unknown host";
-        }
-        if (cause instanceof SocketTimeoutException) {
-            return "The connection timed out";
-        }
-        if (cause instanceof ConnectException) {
-            return "Could not connect";
-        }
-        if (cause instanceof IOException && cause.getMessage() != null) {
-            // Messages of IO errors are limited to short status text such as "404 Not Found" and "Unsupported Content-Type: ..."
-            String message = cause.getMessage().replaceAll("\\p{Cntrl}", " ").strip();
-            return message.length() > 100 ? message.substring(0, 100) + "..." : message;
-        }
         return "Failed to load the audio from that URL";
-    }
-
-    private static void checkStatus(String url) throws IOException, URISyntaxException {
-        URL uri = new URI(url).toURL();
-        // Hack for dropbox returning the wrong content type for head requests
-        HttpURLConnection httpURLConnection = NetworkPolicy.connect(uri, Proxy.NO_PROXY, uri.getHost().equals("www.dropbox.com") ? "GET" : "HEAD", SoundDownloadSource.getDownloadHeaders());
-
-        if (httpURLConnection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-            throw new IOException(httpURLConnection.getResponseCode() + " " + httpURLConnection.getResponseMessage());
-        }
-
-        String contentType = httpURLConnection.getContentType();
-        if (!VALID_FORMATS.contains(CONTENT_TYPE_PATTERN.split(contentType.toLowerCase(Locale.ROOT))[0])) {
-            throw new IOException("Unsupported Content-Type: " + contentType);
-        }
     }
 
     @Override
@@ -306,7 +262,8 @@ public class EtchingMenu extends AbstractContainerMenu implements UrlMenu {
                 }
 
                 // Clients that support it resolve the tracks themselves, since the server may not be able to reach the music service
-                boolean resolvedByClient = SoundSourceManager.isValidUrl(this.url) && EtchedPlatform.get().canClientSendToServer((ServerPlayer) this.player, ServerboundEtchTrackDataPacket.TYPE);
+                // Addresses that are not from a music service are checked by the client too, the server never connects to them
+                boolean resolvedByClient = !TrackData.isLocalSound(this.url) && EtchedPlatform.get().canClientSendToServer((ServerPlayer) this.player, ServerboundEtchTrackDataPacket.TYPE);
                 if (resolvedByClient) {
                     if (!this.url.equals(this.clientTrackUrl)) {
                         return; // setClientTrackData will try again once the client sends the tracks
@@ -367,16 +324,8 @@ public class EtchingMenu extends AbstractContainerMenu implements UrlMenu {
                             throw new CompletionException(e);
                         }
                     } else if (!TrackData.isLocalSound(this.url)) {
-                        try {
-                            checkStatus(this.url);
-                            data[0] = data[0].withUrl(this.url);
-                        } catch (UnknownHostException e) {
-                            EtchedPlatform.get().sendToPlayer((ServerPlayer) this.player, new ClientboundInvalidEtchUrlPacket("Unknown host: " + this.url));
-                            throw new CompletionException("Invalid URL", e);
-                        } catch (Exception e) {
-                            EtchedPlatform.get().sendToPlayer((ServerPlayer) this.player, new ClientboundInvalidEtchUrlPacket(describeFailure(e)));
-                            throw new CompletionException("Invalid URL", e);
-                        }
+                        // The player's client checked that the address serves audio. The server never connects to addresses players give it
+                        data[0] = data[0].withUrl(this.url);
                     } else {
                         try {
                             data[0] = data[0].withUrl(ResourceLocation.parse(this.url).toString());
