@@ -32,6 +32,10 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerListener;
 import net.minecraft.world.item.ItemStack;
 
+import gg.moonflower.etched.client.EtchingUrlCheck;
+import net.minecraft.Util;
+import java.net.UnknownHostException;
+import java.util.concurrent.CompletableFuture;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -108,7 +112,11 @@ public class EtchingScreen extends AbstractContainerScreen<EtchingMenu> implemen
     private static void resolveTracks(String url) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientPacketListener connection = minecraft.getConnection();
-        if (connection == null || !EtchedPlatform.get().canSendToServer(ServerboundEtchTrackDataPacket.TYPE) || !SoundSourceManager.isValidUrl(url)) {
+        if (connection == null || !EtchedPlatform.get().canSendToServer(ServerboundEtchTrackDataPacket.TYPE)) {
+            return;
+        }
+        if (!SoundSourceManager.isValidUrl(url)) {
+            checkUrl(url, minecraft, connection);
             return;
         }
 
@@ -122,6 +130,36 @@ public class EtchingScreen extends AbstractContainerScreen<EtchingMenu> implemen
                 EtchedPlatform.get().sendToServer(ServerboundEtchTrackDataPacket.failure(url, Objects.requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName())));
             } else {
                 EtchedPlatform.get().sendToServer(ServerboundEtchTrackDataPacket.success(url, List.of(tracks)));
+            }
+        }, minecraft);
+    }
+
+    /**
+     * Checks that an address that is not from a music service serves audio, and tells the server, which does not connect to the
+     * addresses players give it.
+     */
+    private static void checkUrl(String url, Minecraft minecraft, ClientPacketListener connection) {
+        if (!TrackData.isValidURL(url) || TrackData.isLocalSound(url)) {
+            return;
+        }
+
+        CompletableFuture.runAsync(() -> {
+            try {
+                EtchingUrlCheck.check(url, minecraft.getProxy());
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        }, Util.nonCriticalIoPool()).whenCompleteAsync((ignored, error) -> {
+            if (minecraft.getConnection() != connection) { // Left the server while checking
+                return;
+            }
+            if (error != null) {
+                Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+                String message = cause instanceof UnknownHostException ? "Unknown host" : Objects.requireNonNullElse(cause.getMessage(), cause.getClass().getSimpleName());
+                EtchedPlatform.get().sendToServer(ServerboundEtchTrackDataPacket.failure(url, message));
+            } else {
+                // The server only needs to know that the address works, the artist and title come from the music label
+                EtchedPlatform.get().sendToServer(ServerboundEtchTrackDataPacket.success(url, List.of(new TrackData(url, TrackData.EMPTY.artist(), TrackData.EMPTY.title()))));
             }
         }, minecraft);
     }
